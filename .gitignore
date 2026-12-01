@@ -245,3 +245,6 @@ __pycache__/
 
 /writable/session/*
 !/writable/session/index.html
+
+# Django collected static files
+django_backend/staticfiles/
