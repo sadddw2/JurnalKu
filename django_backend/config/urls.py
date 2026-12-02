@@ -21,4 +21,7 @@ urlpatterns = [
     path('django-admin/', admin.site.urls),
     path('', include('jurnal.urls')),
     path('api/', include('jurnal.api_urls')),
+        path('django-admin/', admin.site.urls),
+    path('', include('jurnal.urls')),
+    path('api/', include('jurnal.api_urls')),
 ]

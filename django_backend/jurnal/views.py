@@ -1,6 +1,10 @@
+import json
+
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
 from functools import wraps
 from io import BytesIO
-
+from django.db import transaction, IntegrityError
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.hashers import check_password
@@ -993,69 +997,117 @@ def data_siswa(request):
 # ==========================================
 # TAMBAH SISWA ADMIN
 # ==========================================
+# ==========================================
+# TAMBAH SISWA ADMIN + AKUN ORANG TUA
+# ==========================================
+
+# ==========================================
+# TAMBAH SISWA ADMIN + AKUN ORANG TUA
+# ==========================================
 @never_cache
 @role_required('admin')
 def tambah_siswa(request):
 
     kelas = Kelas.objects.all().order_by('nama_kelas')
     errors = []
+    form_data = {}
 
     if request.method == 'POST':
 
         nama = request.POST.get('nama', '').strip()
         nis = request.POST.get('nis', '').strip()
-        kelas_id = request.POST.get('kelas_id', '').strip()
         nama_ortu = request.POST.get('nama_ortu', '').strip()
+        email_ortu = request.POST.get('email_ortu', '').strip().lower()
+        password_ortu = request.POST.get('password_ortu', '')
+        kelas_id = request.POST.get('kelas_id', '').strip()
 
+        form_data = {
+            'nama': nama,
+            'nis': nis,
+            'nama_ortu': nama_ortu,
+            'email_ortu': email_ortu,
+            'kelas_id': kelas_id,
+        }
+
+        # VALIDASI DATA SISWA
         if not nama:
-            errors.append('Nama lengkap siswa wajib diisi.')
+            errors.append('Nama siswa wajib diisi.')
 
         if not nis:
             errors.append('NIS wajib diisi.')
-
         elif Siswa.objects.filter(nis=nis).exists():
-            errors.append('NIS sudah digunakan siswa lain.')
+            errors.append('NIS sudah terdaftar.')
 
         if not nama_ortu:
             errors.append('Nama orang tua wajib diisi.')
 
+        # VALIDASI AKUN ORANG TUA
+        if not email_ortu:
+            errors.append('Email orang tua wajib diisi.')
+        elif Users.objects.filter(email=email_ortu).exists():
+            errors.append('Email orang tua sudah terdaftar.')
+
+        if not password_ortu:
+            errors.append('Password orang tua wajib diisi.')
+        elif len(password_ortu) < 8:
+            errors.append('Password minimal 8 karakter.')
+
+        # VALIDASI KELAS
         kelas_dipilih = None
 
         if not kelas_id:
             errors.append('Silakan pilih kelas.')
-
         else:
-
             try:
                 kelas_dipilih = Kelas.objects.get(id=kelas_id)
-
             except (Kelas.DoesNotExist, ValueError):
-                errors.append('Kelas yang dipilih tidak valid.')
+                errors.append('Kelas tidak valid.')
 
+        # SIMPAN DATA KE DUA TABEL
         if not errors:
-
             try:
+                waktu_sekarang = timezone.now()
 
-                Siswa.objects.create(
-                    nama=nama,
-                    nis=nis,
-                    kelas=kelas_dipilih,
-                    nama_ortu=nama_ortu
-                )
+                with transaction.atomic():
+
+                    # 1. BUAT AKUN ORANG TUA DI TABEL USERS
+                    Users.objects.create(
+                        nama=nama_ortu,
+                        email=email_ortu,
+password=password_ortu,                        role='orang_tua',
+                        is_active=True,
+                        created_at=waktu_sekarang,
+                        updated_at=waktu_sekarang
+                    )
+
+                    # 2. SIMPAN SISWA DI TABEL SISWA
+                    siswa = Siswa.objects.create(
+                        nama=nama,
+                        nis=nis,
+                        nama_ortu=nama_ortu,
+                        kelas=kelas_dipilih
+                    )
 
                 messages.success(
                     request,
-                    f'Siswa {nama} berhasil ditambahkan.'
+                    f'Siswa {siswa.nama} dan akun orang tua berhasil dibuat!'
                 )
 
                 return redirect('data_siswa')
 
-            except Exception as e:
-
+            except IntegrityError as e:
+                print(f"INTEGRITY ERROR TAMBAH SISWA: {e}")
                 errors.append(
-                    f'Gagal menyimpan data siswa: {str(e)}'
+                    f'Data gagal disimpan karena konflik database: {e}'
                 )
 
+            except Exception as e:
+                print(f"ERROR TAMBAH SISWA: {type(e).__name__}: {e}")
+                errors.append(
+                    f'Gagal menyimpan data: {type(e).__name__}: {e}'
+                )
+
+    # TAMPILKAN FORM
     return render(
         request,
         'jurnal/dashboard/admin/tambah_siswa.html',
@@ -1063,10 +1115,9 @@ def tambah_siswa(request):
             'nama': request.session.get('nama'),
             'kelas': kelas,
             'errors': errors,
-            'form_data': request.POST if request.method == 'POST' else {},
+            'form_data': form_data,
         }
     )
-
 
 # ==========================================
 # EDIT SISWA ADMIN
@@ -1987,6 +2038,10 @@ def tambah_laporan_siswa_guru(request):
 # ==========================================
 # EDIT LAPORAN SISWA GURU
 # ==========================================
+
+# ==========================================
+# EDIT LAPORAN SISWA GURU
+# ==========================================
 @never_cache
 @role_required('guru')
 def edit_laporan_siswa_guru(request, id):
@@ -1994,12 +2049,10 @@ def edit_laporan_siswa_guru(request, id):
     guru = get_guru_login(request)
 
     if not guru:
-
         messages.error(
             request,
             'Profil guru tidak ditemukan.'
         )
-
         return redirect('dashboard_guru')
 
     laporan = get_object_or_404(
@@ -2008,61 +2061,57 @@ def edit_laporan_siswa_guru(request, id):
         guru_id=guru.id
     )
 
-    daftar_siswa = (
-        Siswa.objects
-        .select_related('kelas')
-        .all()
-        .order_by('nama')
-    )
-
     errors = []
+
+    # Data awal laporan
+    form_data = {
+        'periode': laporan.periode,
+        'ringkasan': laporan.ringkasan,
+        'status': laporan.status,
+    }
 
     if request.method == 'POST':
 
-        siswa_id = (
-            request.POST.get('siswa_id')
-            or request.POST.get('siswa')
-            or ''
+        periode = request.POST.get(
+            'periode', ''
         ).strip()
 
-        periode = request.POST.get('periode', '').strip()
-        ringkasan = request.POST.get('ringkasan', '').strip()
-        status = request.POST.get('status', '').strip()
+        ringkasan = request.POST.get(
+            'ringkasan', ''
+        ).strip()
 
+        status = request.POST.get(
+            'status', ''
+        ).strip()
+
+        # Simpan input agar tidak hilang
         form_data = {
-            'siswa_id': siswa_id,
             'periode': periode,
             'ringkasan': ringkasan,
             'status': status,
         }
 
-        if not siswa_id:
-            errors.append('Silakan pilih siswa.')
-
+        # Validasi periode
         if not periode:
-            errors.append('Periode laporan wajib diisi.')
+            errors.append(
+                'Periode laporan wajib diisi.'
+            )
 
+        # Validasi ringkasan
         if not ringkasan:
-            errors.append('Ringkasan perkembangan wajib diisi.')
+            errors.append(
+                'Ringkasan perkembangan wajib diisi.'
+            )
 
+        # Validasi status
         if status not in ['Online', 'Offline']:
-            errors.append('Status laporan tidak valid.')
+            errors.append(
+                'Status laporan tidak valid.'
+            )
 
-        siswa_dipilih = None
-
-        if siswa_id:
-
-            try:
-                siswa_dipilih = Siswa.objects.get(
-                    id=int(siswa_id)
-                )
-
-            except (Siswa.DoesNotExist, ValueError, TypeError):
-                errors.append('Data siswa tidak ditemukan.')
-
+        # Update laporan
         if not errors:
 
-            laporan.siswa = siswa_dipilih
             laporan.periode = periode
             laporan.ringkasan = ringkasan
             laporan.status = status
@@ -2077,26 +2126,17 @@ def edit_laporan_siswa_guru(request, id):
 
             return redirect('laporan_siswa_guru')
 
-    else:
-
-        form_data = {
-            'siswa_id': laporan.siswa_id,
-            'periode': laporan.periode,
-            'ringkasan': laporan.ringkasan,
-            'status': laporan.status,
-        }
-
     return render(
         request,
         'jurnal/dashboard/guru/edit_laporan_siswa.html',
         {
             'nama': request.session.get('nama', 'Guru'),
             'laporan': laporan,
-            'siswa': daftar_siswa,
             'form_data': form_data,
             'errors': errors,
         }
     )
+
 
 
 # ==========================================
@@ -2592,3 +2632,100 @@ def hapus_sesi_smart_journal(request, sesi_id):
     )
 
     return redirect('dashboard_guru')
+
+
+# ==========================================
+# API LOGIN ANDROID JURNALKU GURU
+# ==========================================
+
+# ==========================================
+# API LOGIN ANDROID JURNALKU GURU
+# ==========================================
+
+
+@csrf_exempt
+@require_POST
+def api_login(request):
+    try:
+        # Membaca data JSON dari Android
+        data = json.loads(request.body)
+
+        email = data.get('email', '').strip()
+        password = data.get('password', '')
+
+        # Validasi input
+        if not email or not password:
+            return JsonResponse({
+                'success': False,
+                'message': 'Email dan password wajib diisi.'
+            }, status=400)
+
+        # Mencari akun guru berdasarkan email
+        user = Users.objects.filter(
+            email=email,
+            role='guru'
+        ).first()
+
+        if not user:
+            return JsonResponse({
+                'success': False,
+                'message': 'Email atau password salah.'
+            }, status=401)
+
+        # Memeriksa password
+        if user.password.startswith((
+            'pbkdf2_sha256$',
+            'argon2$',
+            'bcrypt$',
+            'bcrypt_sha256$'
+        )):
+            password_valid = check_password(
+                password,
+                user.password
+            )
+        else:
+            password_valid = password == user.password
+
+        if not password_valid:
+            return JsonResponse({
+                'success': False,
+                'message': 'Email atau password salah.'
+            }, status=401)
+
+        # Memeriksa status akun
+        if not user.is_active:
+            return JsonResponse({
+                'success': False,
+                'message': 'Akun guru tidak aktif.'
+            }, status=403)
+
+        # LOGIN BERHASIL: SIMPAN SESSION GURU
+        request.session['user_id'] = user.id
+        request.session.save()
+
+        return JsonResponse({
+            'success': True,
+            'message': 'Login berhasil.',
+            'user': {
+                'id': user.id,
+                'nama': user.nama,
+                'email': user.email,
+                'role': user.role
+            }
+        }, status=200)
+
+    except json.JSONDecodeError:
+        return JsonResponse({
+            'success': False,
+            'message': 'Format data JSON tidak valid.'
+        }, status=400)
+
+    except Exception as e:
+        print(
+            f'ERROR API LOGIN: {type(e).__name__}: {e}'
+        )
+
+        return JsonResponse({
+            'success': False,
+            'message': 'Terjadi kesalahan pada server.'
+        }, status=500)
