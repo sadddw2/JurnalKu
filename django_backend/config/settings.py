@@ -37,7 +37,7 @@ ALLOWED_HOSTS = [
 ]
 
 # Domain publik Railway
-RAILWAY_DOMAIN = os.getenv("RAILWAY_PUBLIC_DOMAIN")
+RAILWAY_DOMAIN = os.getenv("https://jurnalku-production.up.railway.app/")
 
 if RAILWAY_DOMAIN:
     ALLOWED_HOSTS.append(RAILWAY_DOMAIN)
