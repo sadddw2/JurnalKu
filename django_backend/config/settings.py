@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables dari file .env lokal
+# Load environment variables dari .env lokal
 load_dotenv(BASE_DIR / ".env")
 
 # =====================================================
@@ -25,24 +25,25 @@ SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ValueError("DJANGO_SECRET_KEY belum diatur")
 
-DEBUG = os.getenv("DEBUG", "True").lower() == "true"
+DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
+# Domain Railway
+RAILWAY_DOMAIN = "jurnalku-production.up.railway.app"
+
+# Allowed Hosts
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv(
         "ALLOWED_HOSTS",
-        "localhost,127.0.0.1"
+        "localhost,127.0.0.1,10.0.2.2"
     ).split(",")
     if host.strip()
 ]
 
-# Domain publik Railway
-RAILWAY_DOMAIN = os.getenv("https://jurnalku-production.up.railway.app/")
-
-if RAILWAY_DOMAIN:
+if RAILWAY_DOMAIN not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(RAILWAY_DOMAIN)
 
-# CSRF trusted origins
+# CSRF Trusted Origins
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
@@ -52,10 +53,15 @@ CSRF_TRUSTED_ORIGINS = [
     if origin.strip()
 ]
 
-if RAILWAY_DOMAIN:
-    CSRF_TRUSTED_ORIGINS.append(
-        f"https://{RAILWAY_DOMAIN}"
-    )
+RAILWAY_ORIGIN = f"https://{RAILWAY_DOMAIN}"
+
+if RAILWAY_ORIGIN not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(RAILWAY_ORIGIN)
+
+# Session dan Cookie HTTPS
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+SESSION_COOKIE_HTTPONLY = True
 
 # =====================================================
 # APPLICATIONS
